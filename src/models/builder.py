@@ -14,11 +14,12 @@ def build_model() -> keras.Model:
     inputs = keras.Input(shape=config.INPUT_SHAPE)
     # Augmentasi hanya aktif saat training
     x = layers.RandomFlip("horizontal")(inputs)
-    x = layers.RandomRotation(0.08)(x)
-    x = layers.RandomZoom(0.1)(x)
+    x = layers.RandomRotation(0.1)(x)
+    x = layers.RandomZoom(0.15)(x)
+    x = layers.RandomTranslation(0.1, 0.1)(x)
     x = base(x, training=False)
     x = layers.GlobalAveragePooling2D()(x)
-    x = layers.Dense(256, activation="relu")(x)
+    x = layers.Dense(512, activation="relu")(x)
     x = layers.BatchNormalization()(x)
     x = layers.Dropout(0.5)(x)
     outputs = layers.Dense(config.NUM_CLASSES, activation="softmax")(x)
@@ -28,14 +29,18 @@ def build_model() -> keras.Model:
 def compile_model(model: keras.Model, lr: float) -> None:
     model.compile(
         optimizer=keras.optimizers.Adam(lr),
-        loss="categorical_crossentropy",
+        loss=keras.losses.CategoricalCrossentropy(
+            label_smoothing=config.LABEL_SMOOTHING),
         metrics=["accuracy"],
     )
 
 
-def unfreeze_last_block(model: keras.Model, block_prefix: str = "block5") -> None:
-    """Fase 2: buka hanya block5 VGG16 untuk fine-tuning."""
+def unfreeze_last_block(model: keras.Model,
+                        from_block: str = config.UNFREEZE_FROM) -> None:
+    """Fase 2: buka layer VGG16 mulai dari `from_block` sampai block5."""
     base = model.get_layer("vgg16")
     base.trainable = True
+    start = int(from_block.replace("block", ""))
     for layer in base.layers:
-        layer.trainable = layer.name.startswith(block_prefix)
+        name = layer.name
+        layer.trainable = name.startswith("block") and int(name[5]) >= start

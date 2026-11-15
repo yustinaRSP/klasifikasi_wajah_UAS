@@ -1,0 +1,12 @@
+{
+  "train_awal": 28709,
+  "dihapus_total": 1798,
+  "alasan": {
+    "gambar kosong/polos": 12,
+    "duplikat dengan test set (data leakage)": 692,
+    "duplikat dalam train": 1021,
+    "gambar sama dengan label berbeda (konflik)": 73
+  },
+  "dataset_tambahan": 17193,
+  "train_akhir": 43177
+}

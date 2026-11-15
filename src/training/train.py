@@ -13,9 +13,9 @@ def _callbacks(initial_best=None):
             config.MODEL_PATH, monitor="val_accuracy", save_best_only=True,
             initial_value_threshold=initial_best),
         keras.callbacks.EarlyStopping(
-            monitor="val_accuracy", patience=5, restore_best_weights=True),
+            monitor="val_accuracy", patience=config.PATIENCE, restore_best_weights=True),
         keras.callbacks.ReduceLROnPlateau(
-            monitor="val_loss", factor=0.5, patience=2, min_lr=1e-7),
+            monitor="val_loss", factor=0.5, patience=3, min_lr=1e-7),
     ]
 
 

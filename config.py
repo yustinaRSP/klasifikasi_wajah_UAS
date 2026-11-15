@@ -29,10 +29,13 @@ CLASS_NAMES = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"
 NUM_CLASSES = len(CLASS_NAMES)
 
 # ---------- Training ----------
-EPOCHS_HEAD = 15             # fase 1: base VGG16 dibekukan
-EPOCHS_FINE = 15             # fase 2: fine-tune block5
+EPOCHS_HEAD = 8              # fase 1: base VGG16 dibekukan (cepat konvergen)
+EPOCHS_FINE = 50             # fase 2: fine-tune (EarlyStopping yang menghentikan)
 LR_HEAD = 1e-3
-LR_FINE = 1e-5
+LR_FINE = 5e-5               # dulu 1e-5: terlalu kecil, model belum konvergen
+UNFREEZE_FROM = "block3"     # buka block3, block4, block5 (dulu hanya block5)
+LABEL_SMOOTHING = 0.1
+PATIENCE = 8
 
 # ---------- Tampilan ----------
 LABELS_ID = {
