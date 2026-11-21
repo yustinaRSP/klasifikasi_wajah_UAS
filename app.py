@@ -256,7 +256,8 @@ def evaluation_tab():
         df = pd.read_csv(table_path, index_col=0)
         left, right = st.columns([3, 2], gap="large")
         left.dataframe(df.round(3), width="stretch")
-        right.bar_chart(df.loc[NAMES_ID, "f1-score"], height=300, color="#5B5BF0")
+        f1_col = next(c for c in df.columns if "f1" in str(c).lower())
+        right.bar_chart(df.reindex(config.CLASS_NAMES)[f1_col], height=300, color="#5B5BF0")
 
     st.subheader("Confusion matrix")
     cm_img = config.REPORTS_DIR / "confusion_matrix.png"
