@@ -4,10 +4,24 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 from tensorflow import keras
+from tensorflow.keras.applications.vgg16 import preprocess_input
 
 import config
-from src.data.preprocessing import prepare_face
 from src.detection.face_detector import Box, FaceDetector
+
+
+def prepare_face_rgb(face_bgr: np.ndarray) -> np.ndarray:
+    """Crop wajah BGR -> array siap masuk model VGG16.
+
+    Sama dengan preprocessing saat training di Colab:
+    RGB 3 channel, ukuran config.IMG_SIZE, nilai 0-255, lalu preprocess_input
+    (JANGAN dibagi 255).
+    """
+    rgb = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2RGB)
+    h, w = rgb.shape[:2]
+    interp = cv2.INTER_AREA if max(h, w) > config.IMG_SIZE[0] else cv2.INTER_LINEAR
+    rgb = cv2.resize(rgb, config.IMG_SIZE, interpolation=interp)
+    return preprocess_input(rgb.astype("float32"))
 
 
 @dataclass
@@ -26,6 +40,7 @@ class ExpressionPredictor:
 
     def predict_image(self, image_bgr: np.ndarray, min_neighbors: int = 5):
         """Return (gambar_beranotasi_bgr, list[FaceResult])."""
+        # Grayscale hanya untuk detektor wajah; model memakai crop berwarna.
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
         boxes = self.detector.detect(gray, min_neighbors)
         annotated = image_bgr.copy()
@@ -33,7 +48,7 @@ class ExpressionPredictor:
         if not boxes:
             return annotated, results
 
-        batch = np.stack([prepare_face(gray[y:y + h, x:x + w])
+        batch = np.stack([prepare_face_rgb(image_bgr[y:y + h, x:x + w])
                           for x, y, w, h in boxes])
         probs = self.model.predict(batch, verbose=0)
 

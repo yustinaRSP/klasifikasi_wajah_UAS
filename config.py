@@ -15,10 +15,10 @@ else:
     DATA_DIR = BASE_DIR / "data" / "fer2013"
 TRAIN_DIR = DATA_DIR / "train"
 TEST_DIR = DATA_DIR / "test"
-MODEL_PATH = BASE_DIR / "models" / "fer_vgg16.keras"
+MODEL_PATH = BASE_DIR / "models" / "best_vgg16_fer.keras"   # model baru (RAF-DB + CK+)
 
 # ---------- Data & model ----------
-IMG_SIZE = (96, 96)          # VGG16 butuh minimal 32x32; 96 lebih baik dari 48 asli
+IMG_SIZE = (128, 128)        # sesuai model baru hasil Colab (RAF-DB + CK+)
 INPUT_SHAPE = (*IMG_SIZE, 3)
 BATCH_SIZE = 64
 VAL_SPLIT = 0.15

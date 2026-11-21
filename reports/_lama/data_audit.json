@@ -1,0 +1,172 @@
+{
+  "raf_structure": {
+    "train": {
+      "1": 1290,
+      "2": 281,
+      "3": 717,
+      "4": 4772,
+      "5": 1982,
+      "6": 705,
+      "7": 2524
+    },
+    "test": {
+      "1": 329,
+      "2": 74,
+      "3": 160,
+      "4": 1185,
+      "5": 478,
+      "6": 162,
+      "7": 680
+    }
+  },
+  "ck_structure": {
+    "per_folder": {
+      "anger": 270,
+      "contempt": 108,
+      "disgust": 354,
+      "fear": 150,
+      "happy": 414,
+      "sadness": 168,
+      "surprise": 498
+    },
+    "per_copy_root": {
+      "CK+48": 981,
+      "ck/CK+48": 981
+    }
+  },
+  "label_map": {
+    "raf": {
+      "1": "surprise",
+      "2": "fear",
+      "3": "disgust",
+      "4": "happy",
+      "5": "sad",
+      "6": "angry",
+      "7": "neutral"
+    },
+    "ck": {
+      "anger": "angry",
+      "disgust": "disgust",
+      "fear": "fear",
+      "happy": "happy",
+      "sadness": "sad",
+      "surprise": "surprise"
+    },
+    "ck_dropped": {
+      "contempt": "tidak ada padanan di RAF-DB"
+    }
+  },
+  "near_dup_bits": 10,
+  "raf_cleaning": {
+    "train_awal": 12271,
+    "dibuang": {
+      "bocor ke test (near-duplicate)": 4,
+      "duplikat persis": 2,
+      "near-duplicate": 16
+    },
+    "train_bersih": 12249
+  },
+  "ck_cleaning": {
+    "langkah": [
+      {
+        "langkah": "awal (semua file di ZIP)",
+        "jumlah": 1962
+      },
+      {
+        "langkah": "setelah buang duplikat persis (salinan folder ganda)",
+        "jumlah": 981
+      },
+      {
+        "langkah": "setelah simpan 1 frame/sequence (327 sequence)",
+        "jumlah": 327
+      },
+      {
+        "langkah": "setelah buang near-duplicate antar-sequence",
+        "jumlah": 327
+      },
+      {
+        "langkah": "setelah buang kelas tanpa padanan {'contempt': 18}",
+        "jumlah": 309
+      }
+    ],
+    "reasons": {
+      "duplikat persis": 981,
+      "frame berurutan dalam sequence yang sama": 654
+    },
+    "label_dibuang": {
+      "contempt": 18
+    },
+    "ck_bersih": 309
+  },
+  "split": {
+    "train_RAF": {
+      "angry": 597,
+      "disgust": 607,
+      "fear": 239,
+      "happy": 4052,
+      "neutral": 2144,
+      "sad": 1680,
+      "surprise": 1092,
+      "TOTAL": 10411
+    },
+    "train_CK+": {
+      "angry": 45,
+      "disgust": 59,
+      "fear": 25,
+      "happy": 69,
+      "neutral": 0,
+      "sad": 28,
+      "surprise": 83,
+      "TOTAL": 309
+    },
+    "train_total": {
+      "angry": 642,
+      "disgust": 666,
+      "fear": 264,
+      "happy": 4121,
+      "neutral": 2144,
+      "sad": 1708,
+      "surprise": 1175,
+      "TOTAL": 10720
+    },
+    "val": {
+      "angry": 106,
+      "disgust": 107,
+      "fear": 42,
+      "happy": 715,
+      "neutral": 378,
+      "sad": 297,
+      "surprise": 193,
+      "TOTAL": 1838
+    },
+    "test": {
+      "angry": 162,
+      "disgust": 160,
+      "fear": 74,
+      "happy": 1185,
+      "neutral": 680,
+      "sad": 478,
+      "surprise": 329,
+      "TOTAL": 3068
+    },
+    "train_%": {
+      "angry": 6.0,
+      "disgust": 6.2,
+      "fear": 2.5,
+      "happy": 38.4,
+      "neutral": 20.0,
+      "sad": 15.9,
+      "surprise": 11.0,
+      "TOTAL": 100.0
+    }
+  },
+  "class_weights_best": {
+    "angry": 1.6690000295639038,
+    "disgust": 1.6385999917984009,
+    "fear": 2.6026999950408936,
+    "happy": 0.6586999893188477,
+    "neutral": 0.9132999777793884,
+    "sad": 1.0232000350952148,
+    "surprise": 1.2337000370025635
+  }
+}

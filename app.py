@@ -274,13 +274,10 @@ def evaluation_tab():
     if hist_img.exists():
         st.image(str(hist_img), width="stretch")
 
-    st.subheader("Tantangan FER2013: label noise & kualitas rendah")
-    err_img = config.REPORTS_DIR / "confident_errors.png"
-    if err_img.exists():
-        st.image(str(err_img), width="stretch")
-    st.caption("Banyak error berkeyakinan tinggi sebenarnya berasal dari label "
-               "yang ambigu atau keliru pada dataset, bukan murni kesalahan model. "
-               "Gambar FER2013 hanya 48×48 piksel grayscale.")
+    st.subheader("Confusion matrix (dinormalisasi)")
+    cm_norm_img = config.REPORTS_DIR / "confusion_matrix_normalized.png"
+    if cm_norm_img.exists():
+        st.image(str(cm_norm_img), width="stretch")
 
 
 # ------------------------------------------------------------------ main
@@ -289,7 +286,7 @@ def main():
 
     with st.sidebar:
         st.markdown('<div class="brand"><div class="logo">😊</div><div><b>Klasifikasi Ekspresi</b>'
-                    '<span>VGG16 &bull; FER2013</span></div></div>', unsafe_allow_html=True)
+                    '<span>VGG16 &bull; RAF-DB + CK+</span></div></div>', unsafe_allow_html=True)
 
         st.markdown('<div class="side-label">Menu</div>', unsafe_allow_html=True)
         with st.container(key="nav"):
@@ -312,7 +309,7 @@ def main():
     elif page == "Kamera langsung":
         live_tab(PRESETS[preset])
     else:
-        page_header("Evaluasi model", "Performa model pada data uji FER2013.")
+        page_header("Evaluasi model", "Performa model pada data uji RAF-DB.")
         evaluation_tab()
 
 

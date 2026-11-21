@@ -1,8 +1,8 @@
-,Marah,Jijik,Takut,Senang,Netral,Sedih,Terkejut
-Marah,624,19,99,22,58,117,19
-Jijik,26,68,6,3,2,4,2
-Takut,147,6,500,12,81,190,88
-Senang,48,4,32,1526,86,28,50
-Netral,104,7,85,70,758,184,25
-Sedih,172,6,178,29,177,659,26
-Terkejut,38,4,75,36,13,12,653
+,angry,disgust,fear,happy,neutral,sad,surprise
+angry,116,13,0,8,11,4,10
+disgust,7,87,3,12,25,22,4
+fear,3,4,40,2,4,7,14
+happy,6,8,3,1073,61,22,12
+neutral,0,17,1,10,564,70,18
+sad,1,13,4,15,36,407,2
+surprise,3,4,4,5,18,9,286

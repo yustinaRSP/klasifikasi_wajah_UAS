@@ -1,0 +1,28 @@
+{
+  "class_names": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise"
+  ],
+  "img_size": [
+    128,
+    128
+  ],
+  "input": "RGB float 0-255, lalu tf.keras.applications.vgg16.preprocess_input",
+  "best_config": {
+    "head_units": 256,
+    "dropout": 0.3,
+    "lr_head": 0.0003,
+    "lr_fine": 0.0001,
+    "unfreeze_from": "block4",
+    "label_smoothing": 0.1,
+    "class_weight_power": 0.5
+  },
+  "test_accuracy": 0.8386571056062582,
+  "test_macro_f1": 0.7641186140361366,
+  "quick_test": false
+}
