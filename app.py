@@ -106,36 +106,6 @@ h2, h3 { letter-spacing: -.02em; font-weight: 700; }
 .bar .pct { text-align: right; font-variant-numeric: tabular-nums; }
 .count { color: #6B7184; font-weight: 600; margin: 1.4rem 0 .6rem; }
 .count b { color: #1B1D26; font-size: 1.1rem; }
-
-/* Interactive emotion emoji */
-.emoji-stage { display:flex; flex-direction:column; align-items:center; justify-content:center;
-  padding:1rem .7rem .8rem; border-radius:18px; background:linear-gradient(135deg,#fff,#F0F1FF);
-  border:1px solid rgba(91,91,240,.10); margin:.8rem 0; }
-.big-emoji { font-size:4.3rem; line-height:1.2; display:inline-block; transform-origin:center;
-  filter:drop-shadow(0 7px 8px rgba(35,40,70,.12)); }
-.big-emoji.happy { animation:emoji-bounce 1.25s ease-in-out infinite; }
-.big-emoji.sad { animation:emoji-sad 2s ease-in-out infinite; }
-.big-emoji.angry { animation:emoji-shake .55s ease-in-out infinite; }
-.big-emoji.fear { animation:emoji-pulse 1.05s ease-in-out infinite; }
-.big-emoji.surprise { animation:emoji-pop 1.25s ease-in-out infinite; }
-.big-emoji.disgust { animation:emoji-wiggle 1.4s ease-in-out infinite; }
-.big-emoji.neutral { animation:emoji-blink 2.8s ease-in-out infinite; }
-.emotion-message { text-align:center; color:#535A70; font-size:.88rem; margin-top:.25rem; }
-.emoji-gallery { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem; margin-top:.75rem; }
-.emoji-chip { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.15rem;
-  padding:.45rem .1rem; border-radius:12px; background:#EAECF2; opacity:.55; transition:all .2s ease; }
-.emoji-chip.active { opacity:1; background:#E6E7FF; outline:2px solid #7777F5; transform:translateY(-3px);
-  box-shadow:0 4px 12px rgba(91,91,240,.13); }
-.emoji-chip .icon { font-size:1.45rem; }
-.emoji-chip .label { font-size:.58rem; color:#555B70; font-weight:700; }
-@keyframes emoji-bounce { 0%,100%{transform:translateY(0) rotate(0)} 50%{transform:translateY(-9px) rotate(-5deg)} }
-@keyframes emoji-sad { 0%,100%{transform:translateY(0)} 50%{transform:translateY(4px) scale(.96)} }
-@keyframes emoji-shake { 0%,100%{transform:translateX(0) rotate(0)} 25%{transform:translateX(-4px) rotate(-5deg)} 75%{transform:translateX(4px) rotate(5deg)} }
-@keyframes emoji-pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.13)} }
-@keyframes emoji-pop { 0%,100%{transform:scale(1)} 45%{transform:scale(1.2)} 60%{transform:scale(.96)} }
-@keyframes emoji-wiggle { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-8deg)} 75%{transform:rotate(8deg)} }
-@keyframes emoji-blink { 0%,88%,100%{transform:scaleY(1)} 92%{transform:scaleY(.82)} 96%{transform:scaleY(1)} }
-@media(max-width:600px){.big-emoji{font-size:3.5rem}.emoji-chip .label{font-size:.5rem}}
 </style>
 """
 
@@ -153,43 +123,6 @@ def render_bars(probs: dict, top: str) -> str:
             f'<div class="track"><div class="fill" style="width:{v*100:.1f}%;background:{color}"></div></div>'
             f'<span class="pct">{v:.0%}</span></div>')
     return f'<div class="bars">{"".join(rows)}</div>'
-
-
-
-EMOTION_MESSAGES = {
-    "happy": "Wah, kamu terlihat bahagia hari ini!",
-    "sad": "Sepertinya kamu sedang sedih. Semoga harimu membaik.",
-    "angry": "Sepertinya kamu sedang marah. Yuk, tarik napas dulu.",
-    "fear": "Terlihat sedikit takut. Tetap tenang, ya!",
-    "surprise": "Wah, ada sesuatu yang mengejutkan!",
-    "disgust": "Sepertinya ada sesuatu yang kurang menyenangkan.",
-    "neutral": "Ekspresimu terlihat tenang dan netral.",
-}
-
-
-def render_emotion_panel(label: str, confidence: float, probabilities: dict | None = None) -> str:
-    """Panel emoji animasi dan galeri ekspresi aktif."""
-    emoji = config.EMOJI[label]
-    name = config.LABELS_ID[label]
-    message = EMOTION_MESSAGES.get(label, "Ekspresi berhasil dikenali.")
-    chips = []
-    for emotion in config.CLASS_NAMES:
-        active = " active" if emotion == label else ""
-        chips.append(
-            f'<div class="emoji-chip{active}"><span class="icon">{config.EMOJI[emotion]}</span>'
-            f'<span class="label">{config.LABELS_ID[emotion]}</span></div>'
-        )
-    bars = render_bars(probabilities, label) if probabilities else ""
-    return (
-        '<div class="emoji-stage">'
-        f'<div class="big-emoji {label}">{emoji}</div>'
-        f'<div class="name">{name}</div>'
-        f'<div class="conf">Tingkat keyakinan {confidence:.1%}</div>'
-        f'<div class="emotion-message">{message}</div>'
-        '</div>'
-        '<div class="emoji-gallery">' + "".join(chips) + '</div>'
-        + bars
-    )
 
 
 def page_header(title: str, sub: str):
@@ -247,8 +180,7 @@ def prediction_tab(min_neighbors: int):
                 f'<div class="name">{config.LABELS_ID[r.label]}</div>'
                 f'<div class="conf">Wajah {i} &bull; yakin {r.confidence:.1%}</div></div></div>',
                 unsafe_allow_html=True)
-            st.markdown(render_emotion_panel(r.label, r.confidence, r.probabilities),
-                        unsafe_allow_html=True)
+            st.markdown(render_bars(r.probabilities, r.label), unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ halaman kamera langsung
@@ -288,10 +220,11 @@ def live_tab(min_neighbors: int):
             if results:
                 r = results[0]  # wajah terbesar
                 info_slot.markdown(
-                    '<div class="side-card"><div style="font-weight:800;color:#1B1D26">'
-                    'Ekspresi terdeteksi</div>'
-                    + render_emotion_panel(r.label, r.confidence, r.probabilities)
-                    + '</div>',
+                    f'<div class="side-card"><div class="verdict">'
+                    f'<div class="emo" style="background:{_hex(r.label)}33">{config.EMOJI[r.label]}</div>'
+                    f'<div><div class="name">{config.LABELS_ID[r.label]}</div>'
+                    f'<div class="conf">yakin {r.confidence:.0%}</div></div></div>'
+                    f'{render_bars(r.probabilities, r.label)}</div>',
                     unsafe_allow_html=True)
             else:
                 info_slot.markdown('<div class="side-card">Wajah belum terdeteksi. '
