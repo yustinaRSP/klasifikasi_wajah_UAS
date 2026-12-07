@@ -257,68 +257,155 @@ def prediction_tab(min_neighbors: int):
 STICKER_DIR = config.BASE_DIR / "assets" / "emojis"
 
 
-def overlay_sticker(frame_bgr: np.ndarray, label: str, box: tuple[int, int, int, int]) -> np.ndarray:
-    """Tempel stiker PNG transparan di atas wajah yang terdeteksi."""
+def _alpha_paste_bgr(frame: np.ndarray, rgba: Image.Image, left: int, top: int) -> None:
+    """Komposit PNG RGBA ke frame BGR dengan clipping aman."""
+    h, w = frame.shape[:2]
+    rgba = rgba.convert("RGBA")
+    sw, sh = rgba.size
+    x1, y1 = max(0, left), max(0, top)
+    x2, y2 = min(w, left + sw), min(h, top + sh)
+    if x1 >= x2 or y1 >= y2:
+        return
+    crop = rgba.crop((x1-left, y1-top, x2-left, y2-top))
+    base = Image.fromarray(cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2RGB)).convert("RGBA")
+    base.alpha_composite(crop)
+    frame[y1:y2, x1:x2] = cv2.cvtColor(np.asarray(base.convert("RGB")), cv2.COLOR_RGB2BGR)
+
+
+def _behind_head_mask(frame: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
+    """Perkiraan siluet kepala untuk membuat stiker tampak berada di belakang kepala."""
+    h, w = frame.shape[:2]
+    x, y, fw, fh = box
+    mask = np.zeros((h, w), dtype=np.uint8)
+    center = (int(x + fw * .5), int(y + fh * .58))
+    axes = (max(2, int(fw * .78)), max(2, int(fh * .98)))
+    cv2.ellipse(mask, center, axes, 0, 0, 360, 255, -1, cv2.LINE_AA)
+    # Perhalus tepi agar komposit tidak tampak seperti potongan kotak.
+    return cv2.GaussianBlur(mask, (0, 0), max(2, int(fw * .035)))
+
+
+def _draw_mood_effects(frame: np.ndarray, label: str, box: tuple[int, int, int, int], tick: int) -> None:
+    """Partikel dekoratif di area sekitar kepala; tidak menutupi bagian tengah wajah."""
+    h, w = frame.shape[:2]
+    x, y, fw, fh = box
+    cx, cy = int(x + fw / 2), int(y + fh * .55)
+    phase = tick * .12
+    layer = frame.copy()
+
+    if label == "happy":
+        # Confetti warna-warni jatuh di sisi dan atas kepala.
+        colors = [(0, 190, 255), (255, 90, 170), (70, 220, 90), (255, 190, 40), (210, 90, 255)]
+        for i in range(34):
+            px = int(cx + np.sin(i * 2.17 + phase) * fw * (0.72 + (i % 4) * .12))
+            py = int((tick * (3 + i % 4) + i * 29) % max(h, 1))
+            if abs(px-cx) < fw*.58 and abs(py-cy) < fh*.78:
+                continue
+            col = colors[i % len(colors)]
+            if i % 2:
+                cv2.circle(layer, (px, py), max(2, fw//65), col, -1, cv2.LINE_AA)
+            else:
+                cv2.line(layer, (px, py), (px+max(3,fw//25), py+max(4,fw//18)), col, max(2,fw//90), cv2.LINE_AA)
+    elif label == "sad":
+        # Hujan biru jatuh di belakang kepala.
+        for i in range(42):
+            px = int((i * 47 + tick * 5) % w)
+            py = int((i * 67 + tick * 13) % h)
+            if abs(px-cx) < fw*.62 and abs(py-cy) < fh*.85:
+                continue
+            cv2.line(layer, (px, py), (px-5, py+max(8, fh//5)), (230, 170, 70), max(1, fw//100), cv2.LINE_AA)
+        cv2.ellipse(layer, (cx, max(10, y-int(fh*.62))), (int(fw*.9), max(8,int(fh*.22))), 0, 180, 360, (95,95,105), -1, cv2.LINE_AA)
+    elif label == "angry":
+        # Api kecil berdenyut di tepi kiri dan kanan.
+        for side in (-1, 1):
+            for i in range(7):
+                px = int(cx + side * (fw*.68 + (i%3)*fw*.12))
+                py = int(cy + np.sin(phase+i)*fh*.55 + (i-3)*fh*.12)
+                cv2.circle(layer, (px, py), max(3, int(fw*(.035+(i%2)*.018))),
+                           (0, 95 + (i%3)*45, 255), -1, cv2.LINE_AA)
+    elif label == "fear":
+        # Kilatan petir di luar kontur kepala.
+        for side in (-1, 1):
+            px = int(cx + side*fw*.95)
+            py = int(cy - fh*.65 + (tick % 8)*3)
+            pts = np.array([[px,py],[px-side*fw*.12,py+fh*.28],[px+side*fw*.02,py+fh*.25],
+                            [px-side*fw*.08,py+fh*.52]], np.int32)
+            cv2.polylines(layer, [pts], False, (255,235,120), max(2,fw//45), cv2.LINE_AA)
+    elif label == "disgust":
+        # Gelembung kehijauan di sisi kepala.
+        for i in range(14):
+            px = int(cx + np.sin(i*2.3+phase)*fw*.95)
+            py = int(cy + np.cos(i*1.7+phase)*fh*.85)
+            if abs(px-cx) < fw*.58 and abs(py-cy) < fh*.75:
+                continue
+            r = max(2, fw//65 + i%4)
+            cv2.circle(layer, (px,py), r, (80,180,90), 2, cv2.LINE_AA)
+    elif label == "surprise":
+        # Bintang/garis radial singkat.
+        for i in range(12):
+            ang = i * np.pi/6 + phase*.18
+            r1, r2 = fw*.72, fw*(.88 + .06*np.sin(phase+i))
+            p1=(int(cx+np.cos(ang)*r1),int(cy+np.sin(ang)*r1))
+            p2=(int(cx+np.cos(ang)*r2),int(cy+np.sin(ang)*r2))
+            cv2.line(layer,p1,p2,(80,190,255),max(2,fw//65),cv2.LINE_AA)
+    else:
+        # Netral: kilau lembut, tidak ramai.
+        for side in (-1, 1):
+            px=int(cx+side*fw*.83); py=int(cy-fh*.65)
+            cv2.circle(layer,(px,py),max(3,fw//35),(210,220,245),2,cv2.LINE_AA)
+
+    # Efek dekoratif dibuat semi-transparan.
+    cv2.addWeighted(layer, .72, frame, .28, 0, dst=frame)
+
+
+def overlay_sticker(frame_bgr: np.ndarray, label: str, box: tuple[int, int, int, int], tick: int = 0) -> np.ndarray:
+    """Tampilkan stiker besar di belakang kepala plus efek ekspresi di sekelilingnya."""
     sticker_path = STICKER_DIR / f"{label}.png"
     if not sticker_path.exists():
         return frame_bgr
 
-    x, y, w, h = box
+    x, y, fw, fh = box
+    original = frame_bgr.copy()
+    h, w = frame_bgr.shape[:2]
     sticker = Image.open(sticker_path).convert("RGBA")
-    sticker_size = max(56, int(w * 0.92))
-    sticker.thumbnail((sticker_size, sticker_size), Image.Resampling.LANCZOS)
+    # Stiker lebih besar dari wajah dan berada agak di belakang/bawah kepala.
+    size = max(90, int(fw * 1.85))
+    sticker.thumbnail((size, size), Image.Resampling.LANCZOS)
+    sx = int(x + fw/2 - sticker.width/2)
+    sy = int(y - fh*.18 - sticker.height*.12)
 
-    # Posisi di atas wajah; bila dekat tepi atas, stiker digeser agar tetap terlihat.
-    sx = int(x + (w - sticker.width) / 2)
-    sy = max(0, int(y - sticker.height * 0.78))
-    rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)).convert("RGBA")
-    rgb.alpha_composite(sticker, (sx, sy))
-    return cv2.cvtColor(np.array(rgb.convert("RGB")), cv2.COLOR_RGB2BGR)
+    # Tempel stiker terlebih dahulu, lalu pulihkan siluet kepala dari frame asli
+    # sehingga stiker terlihat berada di belakang orang, bukan menutupi wajah.
+    _alpha_paste_bgr(frame_bgr, sticker, sx, sy)
+    mask = _behind_head_mask(frame_bgr, box).astype(np.float32) / 255.0
+    mask3 = mask[:, :, None]
+    frame_bgr[:] = (original.astype(np.float32)*mask3 + frame_bgr.astype(np.float32)*(1-mask3)).astype(np.uint8)
+
+    _draw_mood_effects(frame_bgr, label, box, tick)
+    # Pastikan area wajah tetap bersih dan terbaca setelah efek dekoratif.
+    frame_bgr[:] = (original.astype(np.float32)*mask3 + frame_bgr.astype(np.float32)*(1-mask3)).astype(np.uint8)
+    return frame_bgr
 
 
 class EmotionVideoProcessor(VideoProcessorBase):
-    """Memproses frame browser WebRTC dan menempelkan stiker ekspresi."""
+    """Memproses frame browser WebRTC dan menempelkan stiker/efek ekspresi."""
 
     def __init__(self, min_neighbors: int = 5):
         self.min_neighbors = min_neighbors
         self.predictor = get_predictor()
+        self.frame_count = 0
 
     def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
         image = frame.to_ndarray(format="bgr24")
         image = cv2.flip(image, 1)
         annotated, results = self.predictor.predict_image(image, self.min_neighbors)
+        self.frame_count += 1
 
-        # Tempel stiker pada wajah terbesar agar hasil seperti filter kamera.
+        # Gunakan wajah terbesar agar efek filter mengikuti subjek utama.
         if results:
             main_face = results[0]
-            annotated = overlay_sticker(annotated, main_face.label, main_face.box)
+            annotated = overlay_sticker(annotated, main_face.label, main_face.box, self.frame_count)
 
         return av.VideoFrame.from_ndarray(annotated, format="bgr24")
-
-
-def live_tab(min_neighbors: int):
-    page_header("Kamera langsung",
-                "Deteksi ekspresi secara realtime. Stiker akan mengikuti wajah dan berubah sesuai ekspresi.")
-    if not config.MODEL_PATH.exists():
-        st.error("Model belum ditemukan. Pastikan file model tersedia di folder models.")
-        return
-
-    st.info("Tekan START dan izinkan akses kamera pada browser. Tekan STOP untuk menghentikan kamera.")
-    ctx = webrtc_streamer(
-        key="emotion-live-camera",
-        mode=WebRtcMode.SENDRECV,
-        video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
-        media_stream_constraints={"video": True, "audio": False},
-        rtc_configuration={
-            "iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]
-        },
-        async_processing=True,
-    )
-
-    if ctx.state.playing:
-        st.success("Kamera aktif — arahkan wajah ke kamera. Stiker akan muncul di atas wajah.")
-    else:
-        st.caption("Kamera belum aktif. Klik START pada panel kamera untuk memulai.")
 
 
 # ------------------------------------------------------------------ tab 2
