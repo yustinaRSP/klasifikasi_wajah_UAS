@@ -1,13 +1,12 @@
 """Presentation layer: UI Streamlit. Jalankan:  streamlit run app.py"""
 import json
 import os
-import threading
 import cv2
 import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image, ImageOps
-from streamlit_webrtc import webrtc_streamer, WebRtcMode
+from streamlit_webrtc import webrtc_streamer, WebRtcMode, VideoProcessorBase
 import av
 
 import config
@@ -255,85 +254,71 @@ def prediction_tab(min_neighbors: int):
 
 
 # ------------------------------------------------------------------ halaman kamera langsung
+STICKER_DIR = config.BASE_DIR / "assets" / "emojis"
 
-def draw_emotion_sticker(frame: np.ndarray, box: tuple, label: str) -> None:
-    """Gambar stiker wajah ekspresif di atas kotak wajah (tanpa font emoji OS)."""
+
+def overlay_sticker(frame_bgr: np.ndarray, label: str, box: tuple[int, int, int, int]) -> np.ndarray:
+    """Tempel stiker PNG transparan di atas wajah yang terdeteksi."""
+    sticker_path = STICKER_DIR / f"{label}.png"
+    if not sticker_path.exists():
+        return frame_bgr
+
     x, y, w, h = box
-    radius = max(22, min(38, int(w * 0.19)))
-    cx = x + w // 2
-    cy = max(radius + 5, y - radius - 9)
-    colors = {
-        "happy": (40, 205, 255), "sad": (235, 150, 65),
-        "angry": (65, 65, 235), "fear": (190, 105, 190),
-        "surprise": (30, 175, 255), "disgust": (75, 175, 80),
-        "neutral": (175, 180, 190),
-    }
-    fill = colors.get(label, (40, 205, 255))
-    cv2.circle(frame, (cx, cy), radius + 4, (255, 255, 255), -1, cv2.LINE_AA)
-    cv2.circle(frame, (cx, cy), radius, fill, -1, cv2.LINE_AA)
+    sticker = Image.open(sticker_path).convert("RGBA")
+    sticker_size = max(56, int(w * 0.92))
+    sticker.thumbnail((sticker_size, sticker_size), Image.Resampling.LANCZOS)
 
-    eye_y = cy - radius // 4
-    eye_dx = radius // 3
-    eye_r = max(2, radius // 9)
-    # Alis marah dibuat miring; ekspresi lain memakai mata bulat.
-    if label == "angry":
-        cv2.line(frame, (cx-eye_dx-eye_r, eye_y-eye_r), (cx-eye_dx+eye_r, eye_y), (45, 35, 35), 2, cv2.LINE_AA)
-        cv2.line(frame, (cx+eye_dx-eye_r, eye_y), (cx+eye_dx+eye_r, eye_y-eye_r), (45, 35, 35), 2, cv2.LINE_AA)
-    else:
-        cv2.circle(frame, (cx-eye_dx, eye_y), eye_r, (45, 35, 35), -1, cv2.LINE_AA)
-        cv2.circle(frame, (cx+eye_dx, eye_y), eye_r, (45, 35, 35), -1, cv2.LINE_AA)
+    # Posisi di atas wajah; bila dekat tepi atas, stiker digeser agar tetap terlihat.
+    sx = int(x + (w - sticker.width) / 2)
+    sy = max(0, int(y - sticker.height * 0.78))
+    rgb = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)).convert("RGBA")
+    rgb.alpha_composite(sticker, (sx, sy))
+    return cv2.cvtColor(np.array(rgb.convert("RGB")), cv2.COLOR_RGB2BGR)
 
-    mouth_y = cy + radius // 3
-    if label in ("happy",):
-        cv2.ellipse(frame, (cx, mouth_y-radius//10), (radius//3, radius//4), 0, 0, 180, (55, 40, 40), max(2, radius//12), cv2.LINE_AA)
-    elif label in ("sad", "fear"):
-        cv2.ellipse(frame, (cx, mouth_y+radius//5), (radius//4, radius//6), 0, 180, 360, (55, 40, 40), max(2, radius//12), cv2.LINE_AA)
-    elif label == "surprise":
-        cv2.ellipse(frame, (cx, mouth_y), (radius//7, radius//5), 0, 0, 360, (55, 40, 40), -1, cv2.LINE_AA)
-    elif label == "angry":
-        cv2.line(frame, (cx-radius//4, mouth_y), (cx+radius//4, mouth_y), (55, 40, 40), max(2, radius//10), cv2.LINE_AA)
-    elif label == "disgust":
-        cv2.line(frame, (cx-radius//4, mouth_y+radius//8), (cx+radius//4, mouth_y-radius//10), (55, 40, 40), max(2, radius//10), cv2.LINE_AA)
-    else:
-        cv2.line(frame, (cx-radius//4, mouth_y), (cx+radius//4, mouth_y), (55, 40, 40), max(2, radius//10), cv2.LINE_AA)
 
-    # Tetes air mata kecil untuk sedih/takut.
-    if label in ("sad", "fear"):
-        cv2.circle(frame, (cx + radius//2, cy + radius//5), max(2, radius//10), (255, 245, 220), -1, cv2.LINE_AA)
+class EmotionVideoProcessor(VideoProcessorBase):
+    """Memproses frame browser WebRTC dan menempelkan stiker ekspresi."""
+
+    def __init__(self, min_neighbors: int = 5):
+        self.min_neighbors = min_neighbors
+        self.predictor = get_predictor()
+
+    def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
+        image = frame.to_ndarray(format="bgr24")
+        image = cv2.flip(image, 1)
+        annotated, results = self.predictor.predict_image(image, self.min_neighbors)
+
+        # Tempel stiker pada wajah terbesar agar hasil seperti filter kamera.
+        if results:
+            main_face = results[0]
+            annotated = overlay_sticker(annotated, main_face.label, main_face.box)
+
+        return av.VideoFrame.from_ndarray(annotated, format="bgr24")
 
 
 def live_tab(min_neighbors: int):
-    page_header("Kamera langsung", "Deteksi ekspresi real-time. Stiker mengikuti posisi wajah.")
+    page_header("Kamera langsung",
+                "Deteksi ekspresi secara realtime. Stiker akan mengikuti wajah dan berubah sesuai ekspresi.")
     if not config.MODEL_PATH.exists():
-        st.error("Model belum ditemukan. Periksa file model di folder models.")
+        st.error("Model belum ditemukan. Pastikan file model tersedia di folder models.")
         return
 
-    st.info("Tekan **START** untuk mengizinkan browser memakai kamera. Tekan **STOP** atau pindah menu untuk menghentikannya.")
-    predictor = get_predictor()
-    inference_lock = threading.Lock()
-
-    def process_frame(video_frame):
-        frame = video_frame.to_ndarray(format="bgr24")
-        frame = cv2.flip(frame, 1)
-        # Model digunakan satu per satu agar pemanggilan prediksi aman.
-        with inference_lock:
-            annotated, results = predictor.predict_image(frame, min_neighbors)
-        for result in results:
-            draw_emotion_sticker(annotated, result.box, result.label)
-        return av.VideoFrame.from_ndarray(annotated, format="bgr24")
-
-    webrtc_ctx = webrtc_streamer(
-        key="expression-live-camera",
+    st.info("Tekan START dan izinkan akses kamera pada browser. Tekan STOP untuk menghentikan kamera.")
+    ctx = webrtc_streamer(
+        key="emotion-live-camera",
         mode=WebRtcMode.SENDRECV,
-        video_frame_callback=process_frame,
+        video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
         media_stream_constraints={"video": True, "audio": False},
+        rtc_configuration={
+            "iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]
+        },
         async_processing=True,
-        rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
     )
-    if webrtc_ctx.state.playing:
-        st.caption("Kamera aktif — arahkan wajah ke kamera. Stiker akan berubah mengikuti prediksi ekspresi.")
+
+    if ctx.state.playing:
+        st.success("Kamera aktif — arahkan wajah ke kamera. Stiker akan muncul di atas wajah.")
     else:
-        st.caption("Kamera belum aktif. Pastikan izin kamera browser diberikan.")
+        st.caption("Kamera belum aktif. Klik START pada panel kamera untuk memulai.")
 
 
 # ------------------------------------------------------------------ tab 2
