@@ -257,39 +257,6 @@ def prediction_tab(min_neighbors: int):
 STICKER_DIR = config.BASE_DIR / "assets" / "emojis"
 
 
-def get_rtc_configuration() -> tuple[dict, bool]:
-    """Siapkan ICE server untuk WebRTC. TURN opsional dibaca dari Streamlit Secrets."""
-    ice_servers = [
-        {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
-        {"urls": ["stun:stun.cloudflare.com:3478"]},
-    ]
-    turn_configured = False
-
-    # STUN membantu menemukan jalur koneksi; TURN diperlukan pada jaringan
-    # tertentu yang memblokir koneksi peer-to-peer. Jangan hardcode kredensial.
-    try:
-        webrtc_secrets = st.secrets.get("webrtc", {})
-        turn_urls = webrtc_secrets.get("turn_urls") or webrtc_secrets.get("turn_url")
-        username = webrtc_secrets.get("turn_username", "")
-        credential = webrtc_secrets.get("turn_credential", "")
-
-        if isinstance(turn_urls, str):
-            turn_urls = [url.strip() for url in turn_urls.split(",") if url.strip()]
-
-        if turn_urls and username and credential:
-            ice_servers.append({
-                "urls": turn_urls,
-                "username": username,
-                "credential": credential,
-            })
-            turn_configured = True
-    except Exception:
-        # Aplikasi tetap dapat berjalan dengan STUN jika Secrets belum dibuat.
-        pass
-
-    return {"iceServers": ice_servers}, turn_configured
-
-
 def overlay_sticker(frame_bgr: np.ndarray, label: str, box: tuple[int, int, int, int]) -> np.ndarray:
     """Tempel stiker PNG transparan di atas wajah yang terdeteksi."""
     sticker_path = STICKER_DIR / f"{label}.png"
@@ -329,6 +296,37 @@ class EmotionVideoProcessor(VideoProcessorBase):
         return av.VideoFrame.from_ndarray(annotated, format="bgr24")
 
 
+def get_rtc_configuration() -> tuple[dict, bool]:
+    """Siapkan ICE server. TURN dibaca dari Streamlit Secrets, bukan ditanam di kode."""
+    ice_servers = [
+        {"urls": ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]}
+    ]
+    turn_configured = False
+
+    try:
+        webrtc_secrets = st.secrets.get("webrtc", {})
+        turn_urls = webrtc_secrets.get("turn_server_urls", [])
+        turn_username = str(webrtc_secrets.get("turn_username", "")).strip()
+        turn_credential = str(webrtc_secrets.get("turn_credential", "")).strip()
+
+        if isinstance(turn_urls, str):
+            turn_urls = [turn_urls]
+        turn_urls = [str(url).strip() for url in turn_urls if str(url).strip()]
+
+        if turn_urls and turn_username and turn_credential:
+            ice_servers.append({
+                "urls": turn_urls,
+                "username": turn_username,
+                "credential": turn_credential,
+            })
+            turn_configured = True
+    except Exception:
+        # Aplikasi tetap dapat dibuka meskipun Secrets belum dibuat.
+        pass
+
+    return {"iceServers": ice_servers}, turn_configured
+
+
 def live_tab(min_neighbors: int):
     page_header("Kamera langsung",
                 "Deteksi ekspresi secara realtime. Stiker akan mengikuti wajah dan berubah sesuai ekspresi.")
@@ -336,20 +334,20 @@ def live_tab(min_neighbors: int):
         st.error("Model belum ditemukan. Pastikan file model tersedia di folder models.")
         return
 
-    st.info("Tekan START dan izinkan akses kamera pada browser. Tekan STOP untuk menghentikan kamera.")
     rtc_config, turn_configured = get_rtc_configuration()
+    st.info("Tekan START dan izinkan akses kamera pada browser. Tekan STOP untuk menghentikan kamera.")
+    if not turn_configured:
+        st.warning(
+            "TURN belum dikonfigurasi. STUN saja sering gagal pada jaringan kampus/kantor, "
+            "VPN, atau jaringan dengan firewall. Tambahkan kredensial TURN pada "
+            "Streamlit App → Settings → Secrets agar koneksi kamera lebih stabil."
+        )
+
     ctx = webrtc_streamer(
         key="emotion-live-camera",
         mode=WebRtcMode.SENDRECV,
         video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
-        media_stream_constraints={
-            "video": {
-                "width": {"ideal": 640},
-                "height": {"ideal": 480},
-                "frameRate": {"ideal": 15, "max": 20},
-            },
-            "audio": False,
-        },
+        media_stream_constraints={"video": True, "audio": False},
         rtc_configuration=rtc_config,
         async_processing=True,
     )
@@ -358,11 +356,6 @@ def live_tab(min_neighbors: int):
         st.success("Kamera aktif — arahkan wajah ke kamera. Stiker akan muncul di atas wajah.")
     else:
         st.caption("Kamera belum aktif. Klik START pada panel kamera untuk memulai.")
-        if not turn_configured:
-            st.caption(
-                "Jika koneksi terus tertunda, tambahkan server TURN pada Streamlit Secrets. "
-                "STUN saja tidak selalu cukup pada jaringan kampus/kantor atau jaringan dengan firewall."
-            )
 
 
 # ------------------------------------------------------------------ tab 2
