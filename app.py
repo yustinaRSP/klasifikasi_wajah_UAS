@@ -409,6 +409,48 @@ class EmotionVideoProcessor(VideoProcessorBase):
 
 
 
+# ------------------------------------------------------------------ konfigurasi koneksi WebRTC
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_cloudflare_ice_servers(key_id: str, api_token: str):
+    """Ambil kredensial TURN sementara dari Cloudflare (disimpan di cache 1 jam)."""
+    import requests
+
+    response = requests.post(
+        f"https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate-ice-servers",
+        headers={"Authorization": f"Bearer {api_token}"},
+        json={"ttl": 7200},
+        timeout=15,
+    )
+    response.raise_for_status()
+    return response.json()["iceServers"]
+
+
+def get_rtc_configuration():
+    """Pakai TURN Cloudflare jika kredensial tersedia; jika tidak, coba STUN gratis."""
+    key_id = os.getenv("CLOUDFLARE_TURN_KEY_ID", "")
+    api_token = os.getenv("CLOUDFLARE_TURN_KEY_API_TOKEN", "")
+
+    # Streamlit Community Cloud menyimpan rahasia melalui st.secrets.
+    try:
+        key_id = key_id or str(st.secrets.get("CLOUDFLARE_TURN_KEY_ID", ""))
+        api_token = api_token or str(st.secrets.get("CLOUDFLARE_TURN_KEY_API_TOKEN", ""))
+    except Exception:
+        pass
+
+    if key_id and api_token:
+        try:
+            return {"iceServers": _fetch_cloudflare_ice_servers(key_id, api_token)}
+        except Exception as exc:
+            st.warning(
+                "Kredensial TURN Cloudflare belum dapat digunakan. "
+                f"Aplikasi mencoba koneksi STUN biasa. Detail: {type(exc).__name__}"
+            )
+
+    # STUN saja cukup pada sebagian jaringan. Pada jaringan yang membatasi WebRTC,
+    # TURN diperlukan agar kamera bisa tersambung ke Streamlit Cloud.
+    return {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
+
+
 # ------------------------------------------------------------------ kamera langsung
 def live_tab(min_neighbors: int):
     """Menjalankan kamera WebRTC dan prediksi ekspresi secara real-time.
@@ -430,7 +472,7 @@ def live_tab(min_neighbors: int):
         video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
         media_stream_constraints={"video": True, "audio": False},
         async_processing=True,
-        rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
+        rtc_configuration=get_rtc_configuration(),
     )
 
     if webrtc_ctx.state.playing:
