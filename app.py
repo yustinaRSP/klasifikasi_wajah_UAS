@@ -408,6 +408,37 @@ class EmotionVideoProcessor(VideoProcessorBase):
         return av.VideoFrame.from_ndarray(annotated, format="bgr24")
 
 
+
+# ------------------------------------------------------------------ kamera langsung
+def live_tab(min_neighbors: int):
+    """Menjalankan kamera WebRTC dan prediksi ekspresi secara real-time.
+
+    Kamera hanya dibuka pada halaman ini; halaman Prediksi tetap memakai
+    unggah foto/ambil foto satu kali sehingga kedua alur tidak berjalan bersamaan.
+    """
+    page_header("Kamera langsung", "Ekspresi dikenali terus-menerus dari kamera laptop.")
+
+    if not config.MODEL_PATH.exists():
+        st.error("Model belum ditemukan. Periksa kembali file model di folder models.")
+        return
+
+    st.info("Tekan **START** untuk mengizinkan akses kamera. Tekan **STOP** sebelum berpindah halaman.")
+
+    webrtc_ctx = webrtc_streamer(
+        key="klasifikasi-ekspresi-live",
+        mode=WebRtcMode.SENDRECV,
+        video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
+        media_stream_constraints={"video": True, "audio": False},
+        async_processing=True,
+        rtc_configuration={"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]},
+    )
+
+    if webrtc_ctx.state.playing:
+        st.success("Kamera aktif. Arahkan wajah ke kamera untuk melihat stiker dan efek ekspresi.")
+    else:
+        st.caption("Kamera belum aktif. Izinkan akses kamera pada browser, lalu tekan START.")
+
+
 # ------------------------------------------------------------------ tab 2
 def evaluation_tab():
     summary_path = config.REPORTS_DIR / "summary.json"
