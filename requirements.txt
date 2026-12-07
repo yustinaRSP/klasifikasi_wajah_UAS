@@ -5,3 +5,5 @@ numpy
 h5py
 matplotlib
 scikit-learn
+streamlit-webrtc>=0.63.3
+av>=12.0.0
