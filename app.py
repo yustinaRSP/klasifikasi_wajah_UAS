@@ -6,8 +6,6 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image, ImageOps
-from streamlit_webrtc import webrtc_streamer, WebRtcMode, VideoProcessorBase
-import av
 
 import config
 from src.detection.face_detector import FaceDetector
@@ -39,7 +37,8 @@ PRESETS = {"Longgar": 3, "Seimbang": 5, "Ketat": 8}
 
 CSS = """
 <style>
-html, body, [class*="css"], .stApp { font-family: system-ui, -apple-system, sans-serif; }
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stApp { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
 .stApp { background: #E9EAEE; }
 #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
 header[data-testid="stHeader"] { background: transparent; }
@@ -108,18 +107,35 @@ h2, h3 { letter-spacing: -.02em; font-weight: 700; }
 .count { color: #6B7184; font-weight: 600; margin: 1.4rem 0 .6rem; }
 .count b { color: #1B1D26; font-size: 1.1rem; }
 
-/* Emoji sederhana tanpa animasi */
+/* Interactive emotion emoji */
 .emoji-stage { display:flex; flex-direction:column; align-items:center; justify-content:center;
-  padding:1rem; border-radius:16px; background:#F4F5F8; margin:.8rem 0; }
-.big-emoji { font-size:3.6rem; line-height:1.2; }
+  padding:1rem .7rem .8rem; border-radius:18px; background:linear-gradient(135deg,#fff,#F0F1FF);
+  border:1px solid rgba(91,91,240,.10); margin:.8rem 0; }
+.big-emoji { font-size:4.3rem; line-height:1.2; display:inline-block; transform-origin:center;
+  filter:drop-shadow(0 7px 8px rgba(35,40,70,.12)); }
+.big-emoji.happy { animation:emoji-bounce 1.25s ease-in-out infinite; }
+.big-emoji.sad { animation:emoji-sad 2s ease-in-out infinite; }
+.big-emoji.angry { animation:emoji-shake .55s ease-in-out infinite; }
+.big-emoji.fear { animation:emoji-pulse 1.05s ease-in-out infinite; }
+.big-emoji.surprise { animation:emoji-pop 1.25s ease-in-out infinite; }
+.big-emoji.disgust { animation:emoji-wiggle 1.4s ease-in-out infinite; }
+.big-emoji.neutral { animation:emoji-blink 2.8s ease-in-out infinite; }
 .emotion-message { text-align:center; color:#535A70; font-size:.88rem; margin-top:.25rem; }
 .emoji-gallery { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.35rem; margin-top:.75rem; }
-.emoji-chip { display:flex; flex-direction:column; align-items:center; justify-content:center;
-  gap:.15rem; padding:.45rem .1rem; border-radius:10px; background:#EAECF2; opacity:.65; }
-.emoji-chip.active { opacity:1; background:#E6E7FF; outline:1px solid #7777F5; }
-.emoji-chip .icon { font-size:1.4rem; }
+.emoji-chip { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.15rem;
+  padding:.45rem .1rem; border-radius:12px; background:#EAECF2; opacity:.55; transition:all .2s ease; }
+.emoji-chip.active { opacity:1; background:#E6E7FF; outline:2px solid #7777F5; transform:translateY(-3px);
+  box-shadow:0 4px 12px rgba(91,91,240,.13); }
+.emoji-chip .icon { font-size:1.45rem; }
 .emoji-chip .label { font-size:.58rem; color:#555B70; font-weight:700; }
-@media(max-width:600px){.big-emoji{font-size:3rem}.emoji-chip .label{font-size:.5rem}}
+@keyframes emoji-bounce { 0%,100%{transform:translateY(0) rotate(0)} 50%{transform:translateY(-9px) rotate(-5deg)} }
+@keyframes emoji-sad { 0%,100%{transform:translateY(0)} 50%{transform:translateY(4px) scale(.96)} }
+@keyframes emoji-shake { 0%,100%{transform:translateX(0) rotate(0)} 25%{transform:translateX(-4px) rotate(-5deg)} 75%{transform:translateX(4px) rotate(5deg)} }
+@keyframes emoji-pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.13)} }
+@keyframes emoji-pop { 0%,100%{transform:scale(1)} 45%{transform:scale(1.2)} 60%{transform:scale(.96)} }
+@keyframes emoji-wiggle { 0%,100%{transform:rotate(0)} 25%{transform:rotate(-8deg)} 75%{transform:rotate(8deg)} }
+@keyframes emoji-blink { 0%,88%,100%{transform:scaleY(1)} 92%{transform:scaleY(.82)} 96%{transform:scaleY(1)} }
+@media(max-width:600px){.big-emoji{font-size:3.5rem}.emoji-chip .label{font-size:.5rem}}
 </style>
 """
 
@@ -152,7 +168,7 @@ EMOTION_MESSAGES = {
 
 
 def render_emotion_panel(label: str, confidence: float, probabilities: dict | None = None) -> str:
-    """Panel emoji statis dan galeri ekspresi aktif."""
+    """Panel emoji animasi dan galeri ekspresi aktif."""
     emoji = config.EMOJI[label]
     name = config.LABELS_ID[label]
     message = EMOTION_MESSAGES.get(label, "Ekspresi berhasil dikenali.")
@@ -236,161 +252,52 @@ def prediction_tab(min_neighbors: int):
 
 
 # ------------------------------------------------------------------ halaman kamera langsung
-STICKER_DIR = config.BASE_DIR / "assets" / "emojis"
-
-
-def _alpha_paste_bgr(frame: np.ndarray, rgba: Image.Image, left: int, top: int) -> None:
-    """Tempel gambar emoji transparan ke frame kamera."""
-    rgba = rgba.convert("RGBA")
-    h, w = frame.shape[:2]
-    sw, sh = rgba.size
-    x1, y1 = max(0, left), max(0, top)
-    x2, y2 = min(w, left + sw), min(h, top + sh)
-    if x1 >= x2 or y1 >= y2:
-        return
-    crop = np.asarray(rgba.crop((x1-left, y1-top, x2-left, y2-top))).astype(np.float32)
-    region = frame[y1:y2, x1:x2].astype(np.float32)
-    alpha = crop[:, :, 3:4] / 255.0
-    rgb = crop[:, :, :3][:, :, ::-1]
-    frame[y1:y2, x1:x2] = (region * (1.0 - alpha) + rgb * alpha).astype(np.uint8)
-
-
-def overlay_emoji(frame_bgr: np.ndarray, label: str,
-                  box: tuple[int, int, int, int]) -> np.ndarray:
-    """Tempel emoji kecil dan statis di atas wajah, tanpa partikel atau animasi."""
-    sticker_path = STICKER_DIR / f"{label}.png"
-    if not sticker_path.exists():
-        # Fallback jika file emoji PNG tidak tersedia.
-        x, y, fw, _ = box
-        cv2.putText(frame_bgr, config.LABELS_ID[label].upper(),
-                    (max(5, x), max(25, y - 10)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, (80, 80, 240), 2,
-                    cv2.LINE_AA)
-        return frame_bgr
-
-    sticker = Image.open(sticker_path).convert("RGBA")
-    x, y, fw, _ = box
-    size = max(32, min(64, int(fw * 0.35)))
-    sticker.thumbnail((size, size), Image.Resampling.LANCZOS)
-    left = max(0, min(frame_bgr.shape[1] - sticker.width, x + fw - sticker.width))
-    top = max(0, y - sticker.height - 6)
-    _alpha_paste_bgr(frame_bgr, sticker, left, top)
-    return frame_bgr
-
-
-class EmotionVideoProcessor(VideoProcessorBase):
-    """Prediksi berkala agar pemakaian CPU lebih ringan."""
-
-    def __init__(self, min_neighbors: int = 5):
-        self.min_neighbors = min_neighbors
-        self.predictor = get_predictor()
-        self.frame_count = 0
-        self.predict_every = 6
-        self.last_detection = None
-
-    def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
-        image = frame.to_ndarray(format="bgr24")
-        image = cv2.flip(image, 1)
-        self.frame_count += 1
-
-        # Jalankan model setiap 6 frame, bukan pada setiap frame kamera.
-        if self.frame_count % self.predict_every == 0 or self.last_detection is None:
-            h, w = image.shape[:2]
-            target_width = min(w, 480)
-            scale = target_width / float(w)
-            small = cv2.resize(
-                image, (target_width, max(1, int(h * scale))),
-                interpolation=cv2.INTER_AREA
-            )
-            _, results = self.predictor.predict_image(small, self.min_neighbors)
-
-            if results:
-                face = results[0]  # wajah terbesar
-                sx = w / float(target_width)
-                self.last_detection = (
-                    face.label,
-                    tuple(int(round(v * sx)) for v in face.box)
-                )
-            else:
-                self.last_detection = None
-
-        if self.last_detection:
-            label, box = self.last_detection
-            image = overlay_emoji(image, label, box)
-
-        return av.VideoFrame.from_ndarray(image, format="bgr24")
-
-
-# ------------------------------------------------------------------ konfigurasi koneksi WebRTC
-@st.cache_data(ttl=3600, show_spinner=False)
-def _fetch_cloudflare_ice_servers(key_id: str, api_token: str):
-    """Ambil kredensial TURN sementara dari Cloudflare (disimpan di cache 1 jam)."""
-    import requests
-
-    response = requests.post(
-        f"https://rtc.live.cloudflare.com/v1/turn/keys/{key_id}/credentials/generate-ice-servers",
-        headers={"Authorization": f"Bearer {api_token}"},
-        json={"ttl": 7200},
-        timeout=15,
-    )
-    response.raise_for_status()
-    return response.json()["iceServers"]
-
-
-def get_rtc_configuration():
-    """Pakai TURN Cloudflare jika kredensial tersedia; jika tidak, coba STUN gratis."""
-    key_id = os.getenv("CLOUDFLARE_TURN_KEY_ID", "")
-    api_token = os.getenv("CLOUDFLARE_TURN_KEY_API_TOKEN", "")
-
-    # Streamlit Community Cloud menyimpan rahasia melalui st.secrets.
-    try:
-        key_id = key_id or str(st.secrets.get("CLOUDFLARE_TURN_KEY_ID", ""))
-        api_token = api_token or str(st.secrets.get("CLOUDFLARE_TURN_KEY_API_TOKEN", ""))
-    except Exception:
-        pass
-
-    if key_id and api_token:
-        try:
-            return {"iceServers": _fetch_cloudflare_ice_servers(key_id, api_token)}
-        except Exception as exc:
-            st.warning(
-                "Kredensial TURN Cloudflare belum dapat digunakan. "
-                f"Aplikasi mencoba koneksi STUN biasa. Detail: {type(exc).__name__}"
-            )
-
-    # STUN saja cukup pada sebagian jaringan. Pada jaringan yang membatasi WebRTC,
-    # TURN diperlukan agar kamera bisa tersambung ke Streamlit Cloud.
-    return {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}
-
-
-# ------------------------------------------------------------------ kamera langsung
 def live_tab(min_neighbors: int):
-    """Menjalankan kamera WebRTC dan prediksi ekspresi secara real-time.
-
-    Kamera hanya dibuka pada halaman ini; halaman Prediksi tetap memakai
-    unggah foto/ambil foto satu kali sehingga kedua alur tidak berjalan bersamaan.
-    """
-    page_header("Kamera langsung", "Ekspresi dikenali terus-menerus dari kamera laptop.")
-
+    page_header("Kamera langsung",
+                "Ekspresi dikenali terus-menerus dari kamera laptop.")
     if not config.MODEL_PATH.exists():
-        st.error("Model belum ditemukan. Periksa kembali file model di folder models.")
+        st.error("Model belum ditemukan. Latih dulu dengan "
+                 "`python -m src.training.train`.")
         return
 
-    st.info("Tekan **START** untuk mengizinkan akses kamera. Tekan **STOP** sebelum berpindah halaman.")
+    on = st.toggle("Nyalakan kamera")
+    left, right = st.columns([3, 2], gap="large")
+    frame_slot = left.empty()
+    info_slot = right.empty()
+    if not on:
+        frame_slot.info("Nyalakan kamera untuk mulai. Matikan lagi untuk berhenti.")
+        return
 
-    webrtc_ctx = webrtc_streamer(
-        key="klasifikasi-ekspresi-live",
-        mode=WebRtcMode.SENDRECV,
-        video_processor_factory=lambda: EmotionVideoProcessor(min_neighbors),
-        media_stream_constraints={"video": True, "audio": False},
-        async_processing=True,
-        rtc_configuration=get_rtc_configuration(),
-    )
+    backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+    cap = cv2.VideoCapture(0, backend)
+    if not cap.isOpened():
+        st.error("Kamera tidak bisa dibuka. Tutup aplikasi lain yang memakai kamera, "
+                 "lalu coba lagi.")
+        return
 
-    if webrtc_ctx.state.playing:
-        st.success("Kamera aktif. Emoji akan muncul sesuai ekspresi yang terdeteksi.")
-    else:
-        st.caption("Kamera belum aktif. Izinkan akses kamera pada browser, lalu tekan START.")
+    predictor = get_predictor()
+    try:
+        while True:  # berhenti otomatis saat toggle dimatikan (Streamlit rerun)
+            ok, frame = cap.read()
+            if not ok:
+                st.error("Gagal membaca gambar dari kamera.")
+                break
+            frame = cv2.flip(frame, 1)  # cermin, supaya terasa natural
+            annotated, results = predictor.predict_image(frame, min_neighbors)
+            frame_slot.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), width="stretch")
+            if results:
+                r = results[0]  # wajah terbesar
+                info_slot.markdown(
+                    '<div class="side-card"><div style="font-weight:800;color:#1B1D26">'
+                    'Ekspresi terdeteksi</div>'
+                    + render_emotion_panel(r.label, r.confidence, r.probabilities)
+                    + '</div>',
+                    unsafe_allow_html=True)
+            else:
+                info_slot.markdown('<div class="side-card">Wajah belum terdeteksi. '
+                                   'Hadapkan wajah ke kamera.</div>', unsafe_allow_html=True)
+    finally:
+        cap.release()
 
 
 # ------------------------------------------------------------------ tab 2
